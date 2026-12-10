@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>La pizarra de Máel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root {
+        --bar: #175732;
+        --bar-deep: #0f4225;
+        --bar-btn: rgba(255, 255, 255, 0.14);
+        --bar-btn-hover: rgba(255, 255, 255, 0.24);
+        --active: #ffd23f;
+        --active-ink: #20301c;
+        --paper: #ffffff;
+        --grid-line: rgba(37, 99, 235, 0.16);
+        --hint-ink: #9db8d9;
+        --label: #eaf6ee;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        font-family: "Baloo 2", system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--bar-deep);
+        overflow: hidden;
+      }
+      .app {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+      }
+
+      /* ---------- Pizarra ---------- */
+      .board-wrap {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        background-color: var(--paper);
+        background-image:
+          linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+          linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+        background-size: 28px 28px;
+        background-position: 0 0;
+      }
+      .board-wrap.no-grid { background-image: none; }
+      #board {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      .board-wrap.eraser-on #board { cursor: cell; }
+      .hint {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        pointer-events: none;
+        color: var(--hint-ink);
+        text-align: center;
+        padding: 24px;
+      }
+      .hint svg { width: 54px; height: 54px; opacity: 0.75; }
+      .hint p {
+        margin: 0;
+        font-size: clamp(1.15rem, 4.5vw, 1.6rem);
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      .hint.hidden { display: none; }
+      #eraser-ring {
+        position: absolute;
+        border: 2px solid rgba(30, 41, 59, 0.45);
+        background: rgba(148, 163, 184, 0.15);
+        border-radius: 50%;
+        pointer-events: none;
+        transform: translate(-50%, -50%);
+        display: none;
+        z-index: 3;
+      }
+
+      /* ---------- Barra de herramientas ---------- */
+      .toolbar {
+        flex: 0 0 auto;
+        background: linear-gradient(180deg, var(--bar), var(--bar-deep));
+        padding: 8px 10px calc(8px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 6px 14px;
+        box-shadow: 0 -3px 14px rgba(0, 0, 0, 0.25);
+        z-index: 5;
+      }
+      .group {
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+      }
+      .sep {
+        width: 2px;
+        align-self: stretch;
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 2px;
+        margin: 2px 0;
+      }
+      @media (max-width: 560px) { .sep { display: none; } }
+
+      button {
+        font-family: inherit;
+        border: none;
+        background: none;
+        color: var(--label);
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .tool {
+        min-width: 48px;
+        min-height: 52px;
+        padding: 4px 6px 3px;
+        border-radius: 14px;
+        background: var(--bar-btn);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        line-height: 1.1;
+        letter-spacing: 0.01em;
+      }
+      .tool svg { width: 24px; height: 24px; flex: 0 0 auto; }
+      .tool:hover { background: var(--bar-btn-hover); }
+      .tool:active { transform: scale(0.94); }
+      .tool[aria-pressed="true"] {
+        background: var(--active);
+        color: var(--active-ink);
+      }
+      .tool:disabled { opacity: 0.35; cursor: default; }
+      .tool:disabled:active { transform: none; }
+
+      .swatches { display: flex; gap: 6px; align-items: center; padding-bottom: 6px; }
+      .swatch {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        padding: 0;
+      }
+      .swatch .dot {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: var(--c);
+        border: 2px solid rgba(255, 255, 255, 0.55);
+        transition: transform 0.12s ease;
+      }
+      .swatch[aria-pressed="true"] .dot {
+        transform: scale(1.12);
+        border-color: #fff;
+        box-shadow: 0 0 0 3px var(--active);
+      }
+      .swatch:active .dot { transform: scale(0.92); }
+
+      .sizes { display: flex; background: var(--bar-btn); border-radius: 14px; padding: 3px; gap: 3px; margin-bottom: 2px; }
+      .size-btn {
+        min-width: 46px;
+        min-height: 46px;
+        border-radius: 11px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        line-height: 1.1;
+        color: var(--label);
+        padding: 3px 4px;
+      }
+      .size-btn[aria-pressed="true"] { background: var(--active); color: var(--active-ink); }
+      .size-btn:active { transform: scale(0.94); }
+      .size-line { border-radius: 99px; background: currentColor; width: 24px; }
+      .size-line.thin { height: 3px; }
+      .size-line.thick { height: 9px; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tool:active, .size-btn:active, .swatch:active .dot { transform: none; }
+        .swatch .dot { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div class="board-wrap" id="boardWrap">
+        <canvas id="board" aria-label="Pizarra para escribir con el dedo o el boli"></canvas>
+        <div id="eraser-ring" aria-hidden="true"></div>
+        <div class="hint" id="hint" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+          <p>Escribe aquí con el dedo<br />o con el boli</p>
+        </div>
+      </div>
+
+      <div class="toolbar" role="toolbar" aria-label="Herramientas de la pizarra">
+        <div class="swatches" role="group" aria-label="Colores">
+          <button class="swatch" type="button" data-color="#20242a" aria-label="Color negro" aria-pressed="true"><span class="dot" style="--c:#20242a"></span></button>
+          <button class="swatch" type="button" data-color="#2563eb" aria-label="Color azul" aria-pressed="false"><span class="dot" style="--c:#2563eb"></span></button>
+          <button class="swatch" type="button" data-color="#dc2626" aria-label="Color rojo" aria-pressed="false"><span class="dot" style="--c:#dc2626"></span></button>
+          <button class="swatch" type="button" data-color="#1d9e4b" aria-label="Color verde" aria-pressed="false"><span class="dot" style="--c:#1d9e4b"></span></button>
+        </div>
+
+        <div class="sep" aria-hidden="true"></div>
+
+        <div class="group" role="group" aria-label="Grosor del trazo">
+          <div class="sizes">
+            <button class="size-btn" type="button" data-size="thin" aria-pressed="true">
+              <span class="size-line thin"></span>Fino
+            </button>
+            <button class="size-btn" type="button" data-size="thick" aria-pressed="false">
+              <span class="size-line thick"></span>Grueso
+            </button>
+          </div>
+        </div>
+
+        <div class="sep" aria-hidden="true"></div>
+
+        <div class="group">
+          <button class="tool" type="button" id="eraserBtn" aria-pressed="false" aria-label="Goma de borrar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+            Goma
+          </button>
+          <button class="tool" type="button" id="gridBtn" aria-pressed="true" aria-label="Quitar o poner la cuadrícula">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/></svg>
+            Rejilla
+          </button>
+          <button class="tool" type="button" id="undoBtn" aria-label="Deshacer el último trazo" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+            Deshacer
+          </button>
+          <button class="tool" type="button" id="clearBtn" aria-label="Borrar toda la pizarra">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            Borrar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var wrap = document.getElementById('boardWrap');
+        var canvas = document.getElementById('board');
+        var ctx = canvas.getContext('2d');
+        var hint = document.getElementById('hint');
+        var ring = document.getElementById('eraser-ring');
+        var eraserBtn = document.getElementById('eraserBtn');
+        var gridBtn = document.getElementById('gridBtn');
+        var undoBtn = document.getElementById('undoBtn');
+        var clearBtn = document.getElementById('clearBtn');
+        var swatches = Array.prototype.slice.call(document.querySelectorAll('.swatch'));
+        var sizeBtns = Array.prototype.slice.call(document.querySelectorAll('.size-btn'));
+
+        var SIZES = { thin: 3.5, thick: 10 };
+        var ERASER_SIZE = 38;
+
+        var state = {
+          color: '#20242a',
+          size: 'thin',
+          tool: 'pen', // 'pen' | 'eraser'
+          drawing: false,
+          lastX: 0,
+          lastY: 0,
+          midX: 0,
+          midY: 0
+        };
+
+        var history = [];
+        var HISTORY_MAX = 50;
+
+        function fitCanvas(preserve) {
+          var rect = wrap.getBoundingClientRect();
+          var dpr = window.devicePixelRatio || 1;
+          var backup = null;
+          if (preserve && canvas.width > 0 && canvas.height > 0) {
+            backup = document.createElement('canvas');
+            backup.width = canvas.width;
+            backup.height = canvas.height;
+            backup.getContext('2d').drawImage(canvas, 0, 0);
+          }
+          canvas.width = Math.max(1, Math.round(rect.width * dpr));
+          canvas.height = Math.max(1, Math.round(rect.height * dpr));
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          if (backup) {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.drawImage(backup, 0, 0, backup.width, backup.height, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          }
+        }
+
+        var resizeTimer = null;
+        function onResize() {
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(function () { fitCanvas(true); }, 120);
+        }
+        window.addEventListener('resize', onResize);
+        window.addEventListener('orientationchange', onResize);
+        fitCanvas(false);
+
+        function pushHistory() {
+          var snap = document.createElement('canvas');
+          snap.width = canvas.width;
+          snap.height = canvas.height;
+          snap.getContext('2d').drawImage(canvas, 0, 0);
+          history.push(snap);
+          if (history.length > HISTORY_MAX) history.shift();
+          undoBtn.disabled = false;
+        }
+
+        function pos(e) {
+          var rect = canvas.getBoundingClientRect();
+          return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        }
+
+        function strokeStyle() {
+          if (state.tool === 'eraser') {
+            ctx.globalCompositeOperation = 'destination-out';
+            ctx.strokeStyle = 'rgba(0,0,0,1)';
+            ctx.lineWidth = ERASER_SIZE;
+          } else {
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.strokeStyle = state.color;
+            ctx.lineWidth = SIZES[state.size];
+          }
+        }
+
+        function startStroke(e) {
+          if (!e.isPrimary) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          canvas.setPointerCapture(e.pointerId);
+          pushHistory();
+          hint.classList.add('hidden');
+          var p = pos(e);
+          state.drawing = true;
+          state.lastX = p.x; state.lastY = p.y;
+          state.midX = p.x; state.midY = p.y;
+          strokeStyle();
+          // Un punto: así un toque corto también deja marca.
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + 0.01, p.y + 0.01);
+          ctx.stroke();
+        }
+
+        function moveStroke(e) {
+          // Anillo de la goma para ratón o boli, donde la mano no tapa el trazo.
+          if (state.tool === 'eraser' && e.pointerType !== 'touch') {
+            var rp = pos(e);
+            ring.style.display = 'block';
+            ring.style.width = ERASER_SIZE + 'px';
+            ring.style.height = ERASER_SIZE + 'px';
+            ring.style.left = rp.x + 'px';
+            ring.style.top = rp.y + 'px';
+          } else {
+            ring.style.display = 'none';
+          }
+          if (!state.drawing || !e.isPrimary) return;
+          e.preventDefault();
+          var events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+          if (!events.length) events = [e];
+          for (var i = 0; i < events.length; i++) {
+            var p = pos(events[i]);
+            var midX = (state.lastX + p.x) / 2;
+            var midY = (state.lastY + p.y) / 2;
+            ctx.beginPath();
+            ctx.moveTo(state.midX, state.midY);
+            ctx.quadraticCurveTo(state.lastX, state.lastY, midX, midY);
+            ctx.stroke();
+            state.lastX = p.x; state.lastY = p.y;
+            state.midX = midX; state.midY = midY;
+          }
+        }
+
+        function endStroke(e) {
+          if (!e.isPrimary) return;
+          state.drawing = false;
+          ctx.globalCompositeOperation = 'source-over';
+        }
+
+        canvas.addEventListener('pointerdown', startStroke);
+        canvas.addEventListener('pointermove', moveStroke);
+        canvas.addEventListener('pointerup', endStroke);
+        canvas.addEventListener('pointercancel', endStroke);
+        canvas.addEventListener('pointerleave', function () { ring.style.display = 'none'; });
+
+        function setTool(tool) {
+          state.tool = tool;
+          eraserBtn.setAttribute('aria-pressed', tool === 'eraser' ? 'true' : 'false');
+          wrap.classList.toggle('eraser-on', tool === 'eraser');
+          if (tool !== 'eraser') ring.style.display = 'none';
+        }
+
+        swatches.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            state.color = btn.getAttribute('data-color');
+            swatches.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+            setTool('pen');
+          });
+        });
+
+        sizeBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            state.size = btn.getAttribute('data-size');
+            sizeBtns.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+            setTool('pen');
+          });
+        });
+
+        eraserBtn.addEventListener('click', function () {
+          setTool(state.tool === 'eraser' ? 'pen' : 'eraser');
+        });
+
+        gridBtn.addEventListener('click', function () {
+          var off = wrap.classList.toggle('no-grid');
+          gridBtn.setAttribute('aria-pressed', off ? 'false' : 'true');
+        });
+
+        undoBtn.addEventListener('click', function () {
+          var snap = history.pop();
+          if (!snap) return;
+          var dpr = window.devicePixelRatio || 1;
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(snap, 0, 0, snap.width, snap.height, 0, 0, canvas.width, canvas.height);
+          ctx.restore();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          undoBtn.disabled = history.length === 0;
+        });
+
+        clearBtn.addEventListener('click', function () {
+          pushHistory();
+          var dpr = window.devicePixelRatio || 1;
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.restore();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        });
+      })();
+    </script>
+  </body>
+</html>
